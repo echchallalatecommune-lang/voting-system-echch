@@ -10,9 +10,11 @@ const formatDateTime = (timestamp) => {
 }
 
 const SummaryPage = ({ members, agendas, events, timerStartTime, timerStopTime, localeStrings }) => {
-  const presentCount = members.filter((m) => m.present).length
-  const absentCount = members.length - presentCount
-  
+  const hasCheckedIn = (member) => member.checkInTimes?.length > 0
+
+  const presentCount = members.filter((m) => m.present || hasCheckedIn(m)).length
+  const absentCount = members.filter((m) => !m.present && !hasCheckedIn(m)).length
+
   // Only count as "definitely left" if their last action was an exit (didn't come back)
   const leftMembers = members.filter((m) => {
     if (m.exitTimes.length === 0) return false // no exits at all
