@@ -10,30 +10,45 @@ const formatDateTime = (timestamp) => {
 }
 
 const SummaryPage = ({ members, agendas, events, timerStartTime, timerStopTime, localeStrings }) => {
-  const hasCheckedIn = (member) => member.checkInTimes?.length > 0
-
-  const presentCount = members.filter((m) => m.present || hasCheckedIn(m)).length
-  const absentCount = members.filter((m) => !m.present && !hasCheckedIn(m)).length
+  const presentCount = members.filter((member) => member.present).length
+  const absentCount = members.filter((member) => (member.checkInTimes ?? []).length === 0).length
 
   // Only count as "definitely left" if their last action was an exit (didn't come back)
   const leftMembers = members.filter((m) => {
-    if (m.exitTimes.length === 0) return false // no exits at all
-    if (m.checkInTimes.length === 0) return true // exits but no check-ins
+    const exitTimes = m.exitTimes ?? []
+    const checkInTimes = m.checkInTimes ?? []
+    if (exitTimes.length === 0) return false // no exits at all
+    if (checkInTimes.length === 0) return true // exits but no check-ins
     
     // Check if last action was an exit (not a check-in after exit)
-    const lastCheckIn = m.checkInTimes[m.checkInTimes.length - 1]
-    const lastExit = m.exitTimes[m.exitTimes.length - 1]
+    const lastCheckIn = checkInTimes[checkInTimes.length - 1]
+    const lastExit = exitTimes[exitTimes.length - 1]
     
     return lastExit > lastCheckIn // only if last action was exit
   })
 
   const agendaResults = agendas.map((agenda) => {
     const voters = { yes: [], no: [], abstain: [] }
+    const departedVoters = []
+    const voteStartTimes = members
+      .map((member) => member.voteTimes?.[agenda.id])
+      .filter((timestamp) => Number.isFinite(timestamp))
+    const votingStartedAt = voteStartTimes.length > 0 ? Math.min(...voteStartTimes) : null
+
     members.forEach((m) => {
       const vote = m.votes?.[agenda.id]
-      if (vote) voters[vote].push(m.name)
+      if (vote && voters[vote]) {
+        voters[vote].push(m.name)
+      }
+
+      if (votingStartedAt === null) return
+      const priorCheckIns = (m.checkInTimes ?? []).filter((timestamp) => timestamp < votingStartedAt)
+      const priorExits = (m.exitTimes ?? []).filter((timestamp) => timestamp < votingStartedAt)
+      const lastCheckIn = priorCheckIns.length > 0 ? Math.max(...priorCheckIns) : 0
+      const lastExit = priorExits.length > 0 ? Math.max(...priorExits) : 0
+      if (lastExit > lastCheckIn) departedVoters.push(m.name)
     })
-    return { ...agenda, voters }
+    return { ...agenda, voters, departedVoters }
   })
 
   const sortedEvents = [...events].sort((a, b) => a.timestamp - b.timestamp)
@@ -79,7 +94,17 @@ const SummaryPage = ({ members, agendas, events, timerStartTime, timerStopTime, 
         {leftMembers.length === 0 ? (
           <p>{localeStrings.noOneLeft}</p>
         ) : (
-          <ul className="list-disc pl-5">{leftMembers.map((m) => <li key={m.id}>{m.name}</li>)}</ul>
+          <ul className="list-disc pl-5">
+            {leftMembers.map((member) => {
+              const exitTimes = member.exitTimes ?? []
+              const lastExit = Math.max(...exitTimes)
+              return (
+                <li key={member.id}>
+                  {member.name} <span className="text-sm text-slate-500">({formatDateTime(lastExit)})</span>
+                </li>
+              )
+            })}
+          </ul>
         )}
       </div>
 
@@ -112,6 +137,10 @@ const SummaryPage = ({ members, agendas, events, timerStartTime, timerStopTime, 
               </div>
               <div className="text-slate-700">
                 <strong>{localeStrings.abstain} ({agenda.voters.abstain.length}):</strong> {agenda.voters.abstain.length > 0 ? agenda.voters.abstain.join(', ') : 'None'}
+              </div>
+              <div className="border-t border-slate-200 pt-2 text-slate-600">
+                <strong>الأعضاء المنسحبين قبل التصويت ({agenda.departedVoters.length}):</strong>{' '}
+                {agenda.departedVoters.length > 0 ? agenda.departedVoters.join(', ') : 'لا أحد'}
               </div>
             </div>
           </div>

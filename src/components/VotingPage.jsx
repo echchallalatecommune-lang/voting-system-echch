@@ -41,9 +41,7 @@ const VotingPage = ({ members, agendas, onAddAgenda, onVote, localeStrings }) =>
       alert('اختر خيار تصويت أولاً')
       return
     }
-    selectedMembers.forEach((memberId) => {
-      onVote(memberId, agendaId, selectedVote)
-    })
+    onVote([...selectedMembers], agendaId, selectedVote)
     setSelectedMembers(new Set())
     setSelectedVote(null)
     alert('تم تطبيق التصويت على جميع المختارين')

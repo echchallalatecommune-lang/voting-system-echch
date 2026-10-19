@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import AttendancePage from './components/AttendancePage'
 import VotingPage from './components/VotingPage'
 import SummaryPage from './components/SummaryPage'
@@ -44,6 +44,91 @@ const initialMembers = [
 ]
 
 const initialAgendas = []
+
+const createAttendanceEvent = (member, type, timestamp, id) => ({
+  id,
+  memberId: member.id,
+  memberName: member.name,
+  type,
+  timestamp,
+})
+
+const attendanceReducer = (state, action) => {
+  switch (action.type) {
+    case 'markPresent': {
+      const member = state.members.find((item) => item.id === action.memberId)
+      if (!member || member.present) return state
+
+      return {
+        ...state,
+        members: state.members.map((item) => {
+          if (item.id !== action.memberId) return item
+          const checkInTimes = item.checkInTimes ?? []
+          const timestamp = Math.max(action.timestamp, (checkInTimes.at(-1) ?? 0) + 1)
+          return { ...item, present: true, checkInTimes: [...checkInTimes, timestamp] }
+        }),
+        events: [...state.events, createAttendanceEvent(member, 'joined', action.timestamp, action.eventId)],
+      }
+    }
+    case 'markAbsent': {
+      if (!state.members.some((item) => item.id === action.memberId && item.present)) return state
+      return {
+        ...state,
+        members: state.members.map((item) =>
+          item.id === action.memberId ? { ...item, present: false } : item,
+        ),
+      }
+    }
+    case 'markLeft': {
+      const member = state.members.find((item) => item.id === action.memberId)
+      if (!member || !member.present) return state
+
+      return {
+        ...state,
+        members: state.members.map((item) => {
+          if (item.id !== action.memberId) return item
+          const exitTimes = item.exitTimes ?? []
+          const timestamp = Math.max(action.timestamp, (exitTimes.at(-1) ?? 0) + 1)
+          return { ...item, present: false, exitTimes: [...exitTimes, timestamp] }
+        }),
+        events: [...state.events, createAttendanceEvent(member, 'left', action.timestamp, action.eventId)],
+      }
+    }
+    case 'takeWord': {
+      const member = state.members.find((item) => item.id === action.memberId)
+      if (!member || !member.present) return state
+      return {
+        ...state,
+        events: [...state.events, createAttendanceEvent(member, 'tookWord', action.timestamp, action.eventId)],
+      }
+    }
+    case 'vote': {
+      const memberIds = new Set(action.memberIds)
+      if (!state.members.some((member) => memberIds.has(member.id) && member.present)) return state
+
+      return {
+        ...state,
+        members: state.members.map((member) => {
+          if (!memberIds.has(member.id) || !member.present) return member
+          return {
+            ...member,
+            votes: { ...member.votes, [action.agendaId]: action.value },
+            voteTimes: {
+              ...member.voteTimes,
+              [action.agendaId]: member.voteTimes?.[action.agendaId] ?? action.timestamp,
+            },
+          }
+        }),
+      }
+    }
+    case 'replace':
+      return { members: action.members, events: action.events }
+    case 'reset':
+      return { members: initialMembers, events: [] }
+    default:
+      return state
+  }
+}
 
 const locales = {
   ar: {
@@ -109,7 +194,11 @@ function App() {
 
   const saved = loadInitialState() || {}
 
-  const [members, setMembers] = useState(saved.members ?? initialMembers)
+  const [attendance, dispatchAttendance] = useReducer(attendanceReducer, {
+    members: saved.members ?? initialMembers,
+    events: saved.events ?? [],
+  })
+  const { members, events } = attendance
   const [agendas, setAgendas] = useState(saved.agendas ?? initialAgendas)
   const [currentPage, setCurrentPage] = useState(saved.currentPage ?? 'setup')
   const [timerSeconds, setTimerSeconds] = useState(saved.timerSeconds ?? 0)
@@ -117,7 +206,6 @@ function App() {
   const [sessionName, setSessionName] = useState(saved.sessionName ?? '')
   const [timerStartTime, setTimerStartTime] = useState(saved.timerStartTime ?? null)
   const [timerStopTime, setTimerStopTime] = useState(saved.timerStopTime ?? null)
-  const [events, setEvents] = useState(saved.events ?? [])
   const [showExportModal, setShowExportModal] = useState(false)
   const [exportDataText, setExportDataText] = useState('')
   const [showImportModal, setShowImportModal] = useState(false)
@@ -136,87 +224,28 @@ function App() {
     return () => clearInterval(timerId)
   }, [timerRunning, timerStartTime])
 
-  const addEvent = (member, type) => {
-    if (!member) return
-    setEvents((prev) => [
-      ...prev,
-      {
-        id: Date.now() + Math.random(),
-        memberId: member.id,
-        memberName: member.name,
-        type,
-        timestamp: Date.now(),
-      },
-    ])
-  }
-
   const markPresent = (memberId) => {
-    const member = members.find((m) => m.id === memberId)
-    setMembers((prev) =>
-      prev.map((m) =>
-        m.id === memberId
-          ? {
-              ...m,
-              present: true,
-              checkInTimes: [...m.checkInTimes, Date.now()],
-            }
-          : m,
-      ),
-    )
-
-    if (member && !member.present) {
-      addEvent(member, 'joined')
-    }
+    dispatchAttendance({ type: 'markPresent', memberId, timestamp: Date.now(), eventId: Date.now() + Math.random() })
   }
 
   const markAbsent = (memberId) => {
-    setMembers((prev) => prev.map((m) => (m.id === memberId ? { ...m, present: false } : m)))
+    dispatchAttendance({ type: 'markAbsent', memberId })
   }
 
   const markLeft = (memberId) => {
-    const member = members.find((m) => m.id === memberId)
-    setMembers((prev) =>
-      prev.map((m) =>
-        m.id === memberId
-          ? {
-              ...m,
-              present: false,
-              exitTimes: [...m.exitTimes, Date.now()],
-            }
-          : m,
-      ),
-    )
-
-    if (member && member.present) {
-      addEvent(member, 'left')
-    }
+    dispatchAttendance({ type: 'markLeft', memberId, timestamp: Date.now(), eventId: Date.now() + Math.random() })
   }
 
   const takeWord = (memberId) => {
-    const member = members.find((m) => m.id === memberId)
-    if (!member || !member.present) return
-    addEvent(member, 'tookWord')
+    dispatchAttendance({ type: 'takeWord', memberId, timestamp: Date.now(), eventId: Date.now() + Math.random() })
   }
 
   const addAgenda = (title) => {
     setAgendas((prev) => [...prev, { id: Date.now(), title }])
   }
 
-  const vote = (memberId, agendaId, value) => {
-    setMembers((prev) =>
-      prev.map((m) => {
-        if (m.id !== memberId) return m
-        if (!m.present) return m
-
-        return {
-          ...m,
-          votes: {
-            ...m.votes,
-            [agendaId]: value,
-          },
-        }
-      }),
-    )
+  const vote = (memberIds, agendaId, value) => {
+    dispatchAttendance({ type: 'vote', memberIds, agendaId, value, timestamp: Date.now() })
   }
 
   const exportData = () => {
@@ -252,7 +281,7 @@ function App() {
       }
       
       // Update state
-      setMembers(data.members || initialMembers)
+      dispatchAttendance({ members: data.members || initialMembers, events: data.events || [], type: 'replace' })
       setAgendas(data.agendas || initialAgendas)
       setTimerSeconds(data.timerSeconds || 0)
       setTimerRunning(data.timerRunning || false)
@@ -260,7 +289,6 @@ function App() {
       setCurrentPage(data.currentPage || 'setup')
       setTimerStartTime(data.timerStartTime || null)
       setTimerStopTime(data.timerStopTime || null)
-      setEvents(data.events || [])
       
       alert(localeStrings.importSuccess)
       return true
@@ -272,7 +300,7 @@ function App() {
   }
 
   const resetSession = () => {
-    setMembers(initialMembers)
+    dispatchAttendance({ type: 'reset' })
     setAgendas(initialAgendas)
     setSessionName('')
     setCurrentPage('setup')
