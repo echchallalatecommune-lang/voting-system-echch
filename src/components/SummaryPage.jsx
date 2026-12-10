@@ -1,65 +1,102 @@
 import React from 'react'
+import { computeAgendaResults, formatDateTime, formatDuration, quorumInfo } from '../lib/session'
 
-const formatDateTime = (timestamp) => {
-  if (!timestamp) return '--:--:--'
-  const date = new Date(timestamp)
-  const hours = String(date.getHours()).padStart(2, '0')
-  const minutes = String(date.getMinutes()).padStart(2, '0')
-  const seconds = String(date.getSeconds()).padStart(2, '0')
-  return `${hours}:${minutes}:${seconds}`
+const resultBadge = (result, localeStrings) => {
+  if (result === 'accepted') return <span className="badge badge-ok">{localeStrings.accepted}</span>
+  if (result === 'rejected') return <span className="badge badge-no">{localeStrings.rejected}</span>
+  if (result === 'tie') return <span className="badge badge-tie">{localeStrings.tie}</span>
+  if (result === 'manual') return <span className="badge badge-none">{localeStrings.resultManual}</span>
+  return <span className="badge badge-none">{localeStrings.noVotesYet}</span>
 }
 
-const SummaryPage = ({ members, agendas, events, timerStartTime, timerStopTime, localeStrings }) => {
+const voteLabel = (value, localeStrings) =>
+  value === 'yes' ? localeStrings.yes : value === 'no' ? localeStrings.no : localeStrings.abstain
+
+const SummaryPage = ({ members, agendas, events, timerStartTime, timerStopTime, timerSeconds, quorum, guests = [], localeStrings }) => {
   const presentCount = members.filter((member) => member.present).length
   const absentCount = members.filter((member) => (member.checkInTimes ?? []).length === 0).length
 
-  // Only count as "definitely left" if their last action was an exit (didn't come back)
   const leftMembers = members.filter((m) => {
     const exitTimes = m.exitTimes ?? []
     const checkInTimes = m.checkInTimes ?? []
-    if (exitTimes.length === 0) return false // no exits at all
-    if (checkInTimes.length === 0) return true // exits but no check-ins
-    
-    // Check if last action was an exit (not a check-in after exit)
-    const lastCheckIn = checkInTimes[checkInTimes.length - 1]
-    const lastExit = exitTimes[exitTimes.length - 1]
-    
-    return lastExit > lastCheckIn // only if last action was exit
+    if (exitTimes.length === 0) return false
+    if (checkInTimes.length === 0) return true
+    return Math.max(...exitTimes) > Math.max(...checkInTimes)
   })
 
-  const agendaResults = agendas.map((agenda) => {
-    const voters = { yes: [], no: [], abstain: [] }
-    const departedVoters = []
-    const voteStartTimes = members
-      .map((member) => member.voteTimes?.[agenda.id])
-      .filter((timestamp) => Number.isFinite(timestamp))
-    const votingStartedAt = voteStartTimes.length > 0 ? Math.min(...voteStartTimes) : null
+  const guestsPresent = guests.filter((guest) => guest.present)
+  const externalGuests = guests.filter((guest) => (guest.kind ?? 'external') !== 'employee')
+  const employeeGuests = guests.filter((guest) => guest.kind === 'employee')
+  const agendaResults = computeAgendaResults(members, agendas)
+  const quorumState = quorum ? quorumInfo(quorum.count, quorum.total) : null
 
-    members.forEach((m) => {
-      const vote = m.votes?.[agenda.id]
-      if (vote && voters[vote]) {
-        voters[vote].push(m.name)
-      }
+  const visibleEvents = [...events]
+    .filter((event) => event.type !== 'voted')
+    .sort((a, b) => a.timestamp - b.timestamp)
 
-      if (votingStartedAt === null) return
-      const priorCheckIns = (m.checkInTimes ?? []).filter((timestamp) => timestamp < votingStartedAt)
-      const priorExits = (m.exitTimes ?? []).filter((timestamp) => timestamp < votingStartedAt)
-      const lastCheckIn = priorCheckIns.length > 0 ? Math.max(...priorCheckIns) : 0
-      const lastExit = priorExits.length > 0 ? Math.max(...priorExits) : 0
-      if (lastExit > lastCheckIn) departedVoters.push(m.name)
-    })
-    return { ...agenda, voters, departedVoters }
-  })
-
-  const sortedEvents = [...events].sort((a, b) => a.timestamp - b.timestamp)
   const getEventText = (event) => {
     if (event.type === 'joined') return `${event.memberName} ${localeStrings.joinedMeeting}`
     if (event.type === 'left') return `${event.memberName} ${localeStrings.leftMeeting}`
+    if (event.type === 'voted') return `${event.memberName} ${localeStrings.votedEvent}`
     return `${event.memberName} ${localeStrings.tookWord}`
   }
 
   return (
     <div className="space-y-4">
+      {/* Results per agenda point first: this is what the minutes are built from */}
+      <section className="space-y-3">
+        <h3 className="font-semibold text-lg">{localeStrings.result} — {localeStrings.agendaTitle}</h3>
+        {agendaResults.length === 0 && <p className="text-slate-600">{localeStrings.noAgenda}</p>}
+        {agendaResults.map((agenda) => (
+          <div key={agenda.id} className="p-4 rounded-lg border border-slate-200 bg-white shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <h4 className="font-semibold">{agenda.title}</h4>
+              {resultBadge(agenda.result, localeStrings)}
+            </div>
+            <div className="space-y-1 text-sm">
+              <div className="text-emerald-700">
+                <strong>
+                  {localeStrings.yes} ({agenda.voters.yes.length}):
+                </strong>{' '}
+                {agenda.voters.yes.length > 0 ? agenda.voters.yes.join('، ') : localeStrings.none}
+              </div>
+              <div className="text-rose-700">
+                <strong>
+                  {localeStrings.no} ({agenda.voters.no.length}):
+                </strong>{' '}
+                {agenda.voters.no.length > 0 ? agenda.voters.no.join('، ') : localeStrings.none}
+              </div>
+              <div className="text-slate-700">
+                <strong>
+                  {localeStrings.abstain} ({agenda.voters.abstain.length}):
+                </strong>{' '}
+                {agenda.voters.abstain.length > 0 ? agenda.voters.abstain.join('، ') : localeStrings.none}
+              </div>
+              <div className="text-slate-600 border-t border-slate-200 pt-2">
+                {localeStrings.votesCast}: <strong>{agenda.cast}</strong> — {localeStrings.absoluteMajority}:{' '}
+                <strong>{agenda.absoluteMajority}</strong>
+              </div>
+              {agenda.manual && <p className="hint">{localeStrings.specialMajorityNote}</p>}
+              {agenda.changed.length > 0 && (
+                <div className="text-amber-700">
+                  <strong>{localeStrings.voteChanges}:</strong>{' '}
+                  {agenda.changed
+                    .map((item) => `${item.name} (${voteLabel(item.from, localeStrings)} → ${voteLabel(item.to, localeStrings)}${item.at ? ' ' + formatDateTime(item.at) : ''})`)
+                    .join('، ')}
+                </div>
+              )}
+              <div className="text-slate-600">
+                <strong>
+                  الأعضاء المنسحبون قبل التصويت ({agenda.departedVoters.length}):
+                </strong>{' '}
+                {agenda.departedVoters.length > 0 ? agenda.departedVoters.join('، ') : localeStrings.none}
+              </div>
+            </div>
+          </div>
+        ))}
+        {agendaResults.length > 0 && <p className="hint">{localeStrings.votingRule}</p>}
+      </section>
+
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-4 bg-emerald-100 rounded-xl border border-emerald-200 shadow-sm">
           <div className="text-slate-600">{localeStrings.totalPresent}</div>
@@ -75,8 +112,74 @@ const SummaryPage = ({ members, agendas, events, timerStartTime, timerStopTime, 
         </div>
       </div>
 
+      <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h3 className="font-semibold">{localeStrings.guestsTitle}</h3>
+          <span className="badge badge-none">
+            {guestsPresent.length} / {guests.length} — {localeStrings.withoutVote}
+          </span>
+        </div>
+        {guests.length === 0 ? (
+          <p className="hint">{localeStrings.noGuests}</p>
+        ) : (
+          <div className="space-y-2 text-sm">
+            {[
+              { key: 'external', title: localeStrings.externalSection, list: externalGuests },
+              { key: 'employee', title: localeStrings.employeeSection, list: employeeGuests },
+            ]
+              .filter((group) => group.list.length > 0)
+              .map((group) => (
+                <div key={group.key}>
+                  <div className="font-semibold text-slate-700">{group.title}</div>
+                  <ul className="list-disc pl-5">
+                    {group.list.map((guest) => (
+                      <li key={guest.id}>
+                        {guest.name}
+                        {[guest.institution, guest.role].filter(Boolean).length > 0 && (
+                          <span className="text-slate-600">
+                            {' '}
+                            — {[guest.institution, guest.role].filter(Boolean).join(' — ')}
+                          </span>
+                        )}
+                        <span className="text-slate-500">
+                          {' '}
+                          ({guest.present ? localeStrings.present : localeStrings.absent})
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+          </div>
+        )}
+        {employeeGuests.length > 0 && <p className="hint mt-2">{localeStrings.employeesNotInMinutes}</p>}
+      </div>
+
+      <div className={`p-4 rounded-xl shadow-sm ${quorumState ? (quorumState.met ? 'quorum-ok' : 'quorum-check') : 'bg-white border border-slate-200'}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-semibold">{localeStrings.quorumTitle}</h3>
+          {quorumState && (
+            <span className={`badge ${quorumState.met ? 'badge-ok' : 'badge-tie'}`}>
+              {quorumState.met
+                ? localeStrings.quorumAboveHalf
+                : `${localeStrings.quorumBelowHalf} — ${localeStrings.manualCheck}`}
+            </span>
+          )}
+        </div>
+        <p className="hint mt-2">{localeStrings.quorumSessionsNote}</p>
+        {quorumState ? (
+          <div className="mt-2 text-sm">
+            {localeStrings.quorumLocked}: <strong>{quorumState.present}</strong> / {quorumState.total} —{' '}
+            {localeStrings.quorumRequired}: <strong>{quorumState.required}</strong>{' '}
+            <span className="hint">({formatDateTime(quorum.at)})</span>
+          </div>
+        ) : (
+          <p className="hint mt-2">{localeStrings.quorumNote}</p>
+        )}
+      </div>
+
       <div className="p-4 bg-blue-50 rounded-xl border border-blue-200 shadow-sm">
-        <h3 className="font-semibold mb-2"> توقيت الدورة</h3>
+        <h3 className="font-semibold mb-2">توقيت الدورة</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
           <div>
             <span className="text-slate-600">وقت البدء: </span>
@@ -85,6 +188,10 @@ const SummaryPage = ({ members, agendas, events, timerStartTime, timerStopTime, 
           <div>
             <span className="text-slate-600">وقت التوقف: </span>
             <span className="font-semibold ml-2">{formatDateTime(timerStopTime)}</span>
+          </div>
+          <div>
+            <span className="text-slate-600">{localeStrings.duration}: </span>
+            <span className="font-semibold ml-2">{formatDuration(timerSeconds)}</span>
           </div>
         </div>
       </div>
@@ -95,26 +202,23 @@ const SummaryPage = ({ members, agendas, events, timerStartTime, timerStopTime, 
           <p>{localeStrings.noOneLeft}</p>
         ) : (
           <ul className="list-disc pl-5">
-            {leftMembers.map((member) => {
-              const exitTimes = member.exitTimes ?? []
-              const lastExit = Math.max(...exitTimes)
-              return (
-                <li key={member.id}>
-                  {member.name} <span className="text-sm text-slate-500">({formatDateTime(lastExit)})</span>
-                </li>
-              )
-            })}
+            {leftMembers.map((member) => (
+              <li key={member.id}>
+                {member.name}{' '}
+                <span className="text-sm text-slate-500">({formatDateTime(Math.max(...(member.exitTimes ?? [])))})</span>
+              </li>
+            ))}
           </ul>
         )}
       </div>
 
       <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-sm">
         <h3 className="font-semibold mb-2">{localeStrings.eventReport}</h3>
-        {sortedEvents.length === 0 ? (
+        {visibleEvents.length === 0 ? (
           <p>{localeStrings.noEvents}</p>
         ) : (
           <div className="space-y-2 text-sm">
-            {sortedEvents.map((event) => (
+            {visibleEvents.map((event) => (
               <div key={event.id} className="rounded-md bg-slate-50 p-3 border border-slate-200">
                 <div className="font-medium">{getEventText(event)}</div>
                 <div className="text-slate-500 text-xs">{formatDateTime(event.timestamp)}</div>
@@ -123,29 +227,6 @@ const SummaryPage = ({ members, agendas, events, timerStartTime, timerStopTime, 
           </div>
         )}
       </div>
-
-      <section className="grid gap-3 md:grid-cols-2">
-        {agendaResults.map((agenda) => (
-          <div key={agenda.id} className="p-4 rounded-lg border border-slate-200 bg-white shadow-sm">
-            <h4 className="font-semibold mb-2">{agenda.title}</h4>
-            <div className="space-y-2 text-sm">
-              <div className="text-emerald-700">
-                <strong>{localeStrings.yes} ({agenda.voters.yes.length}):</strong> {agenda.voters.yes.length > 0 ? agenda.voters.yes.join(', ') : 'None'}
-              </div>
-              <div className="text-rose-700">
-                <strong>{localeStrings.no} ({agenda.voters.no.length}):</strong> {agenda.voters.no.length > 0 ? agenda.voters.no.join(', ') : 'None'}
-              </div>
-              <div className="text-slate-700">
-                <strong>{localeStrings.abstain} ({agenda.voters.abstain.length}):</strong> {agenda.voters.abstain.length > 0 ? agenda.voters.abstain.join(', ') : 'None'}
-              </div>
-              <div className="border-t border-slate-200 pt-2 text-slate-600">
-                <strong>الأعضاء المنسحبين قبل التصويت ({agenda.departedVoters.length}):</strong>{' '}
-                {agenda.departedVoters.length > 0 ? agenda.departedVoters.join(', ') : 'لا أحد'}
-              </div>
-            </div>
-          </div>
-        ))}
-      </section>
     </div>
   )
 }

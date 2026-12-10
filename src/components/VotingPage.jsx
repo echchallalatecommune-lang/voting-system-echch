@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { computeAgendaResults, formatDateTime } from '../lib/session'
 
 const voteOptions = [
   { key: 'yes', label: '👍 نعم' },
@@ -6,7 +7,15 @@ const voteOptions = [
   { key: 'abstain', label: '⚪ امتناع' },
 ]
 
-const VotingPage = ({ members, agendas, onAddAgenda, onVote, localeStrings }) => {
+const resultBadge = (result, localeStrings) => {
+  if (result === 'accepted') return <span className="badge badge-ok">{localeStrings.accepted}</span>
+  if (result === 'rejected') return <span className="badge badge-no">{localeStrings.rejected}</span>
+  if (result === 'tie') return <span className="badge badge-tie">{localeStrings.tie}</span>
+  if (result === 'manual') return <span className="badge badge-none">{localeStrings.resultManual}</span>
+  return <span className="badge badge-none">{localeStrings.noVotesYet}</span>
+}
+
+const VotingPage = ({ members, agendas, onAddAgenda, onToggleSpecialMajority, onVote, localeStrings }) => {
   const [newAgenda, setNewAgenda] = useState('')
   const [selectedMembers, setSelectedMembers] = useState(new Set())
   const [selectedVote, setSelectedVote] = useState(null)
@@ -18,22 +27,18 @@ const VotingPage = ({ members, agendas, onAddAgenda, onVote, localeStrings }) =>
   }
 
   const toggleMember = (memberId) => {
-    const newSelected = new Set(selectedMembers)
-    if (newSelected.has(memberId)) {
-      newSelected.delete(memberId)
-    } else {
-      newSelected.add(memberId)
-    }
-    setSelectedMembers(newSelected)
+    const next = new Set(selectedMembers)
+    if (next.has(memberId)) next.delete(memberId)
+    else next.add(memberId)
+    setSelectedMembers(next)
   }
 
+  const presentMembers = members.filter((m) => m.present)
+
   const toggleSelectAll = () => {
-    const presentMembers = members.filter((m) => m.present).map((m) => m.id)
-    if (selectedMembers.size === presentMembers.length) {
-      setSelectedMembers(new Set())
-    } else {
-      setSelectedMembers(new Set(presentMembers))
-    }
+    const presentIds = presentMembers.map((m) => m.id)
+    if (selectedMembers.size === presentIds.length) setSelectedMembers(new Set())
+    else setSelectedMembers(new Set(presentIds))
   }
 
   const applyVote = (agendaId) => {
@@ -47,7 +52,7 @@ const VotingPage = ({ members, agendas, onAddAgenda, onVote, localeStrings }) =>
     alert('تم تطبيق التصويت على جميع المختارين')
   }
 
-  const presentMembersCount = members.filter((m) => m.present).length
+  const results = computeAgendaResults(members, agendas)
 
   return (
     <div className="space-y-4">
@@ -66,29 +71,49 @@ const VotingPage = ({ members, agendas, onAddAgenda, onVote, localeStrings }) =>
       {agendas.length === 0 ? (
         <p className="text-center text-slate-600">{localeStrings.noAgenda}</p>
       ) : (
-        agendas.map((agenda) => (
+        results.map((agenda) => (
           <div key={agenda.id} className="p-3 bg-white rounded-lg border border-slate-200 shadow-sm">
-            <h3 className="font-semibold mb-3 text-base">{agenda.title}</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h3 className="font-semibold text-base">{agenda.title}</h3>
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-slate-600">{localeStrings.result}:</span>
+                {resultBadge(agenda.result, localeStrings)}
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs mb-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(agenda.specialMajority)}
+                onChange={() => onToggleSpecialMajority(agenda.id)}
+                className="w-4 h-4 cursor-pointer"
+              />
+              <span>{localeStrings.specialMajorityLabel}</span>
+            </label>
+            {agenda.specialMajority && <p className="hint mb-2">{localeStrings.specialMajorityNote}</p>}
 
             <div className="mb-3 p-2 bg-blue-50 rounded border border-blue-200">
               <div className="flex items-center gap-2 mb-2">
                 <input
                   type="checkbox"
                   id={`selectall-${agenda.id}`}
-                  checked={selectedMembers.size > 0 && selectedMembers.size === presentMembersCount}
-                  onChange={() => toggleSelectAll(agenda.id)}
+                  checked={selectedMembers.size > 0 && selectedMembers.size === presentMembers.length}
+                  onChange={toggleSelectAll}
                   className="w-5 h-5 cursor-pointer"
                 />
                 <label htmlFor={`selectall-${agenda.id}`} className="text-sm font-semibold cursor-pointer">
-                  اختر الكل ({selectedMembers.size}/{presentMembersCount})
+                  اختر الكل ({selectedMembers.size}/{presentMembers.length})
                 </label>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 mb-3">
-                {members
-                  .filter((m) => m.present)
-                  .map((member) => (
-                    <label key={member.id} className="flex items-center gap-1 cursor-pointer text-xs p-1 bg-white rounded border">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-3">
+                {presentMembers.map((member) => {
+                  const existing = member.votes?.[agenda.id]
+                  return (
+                    <label
+                      key={member.id}
+                      className="flex items-center gap-1 cursor-pointer text-xs py-2 px-1 bg-white rounded border"
+                    >
                       <input
                         type="checkbox"
                         checked={selectedMembers.has(member.id)}
@@ -96,8 +121,14 @@ const VotingPage = ({ members, agendas, onAddAgenda, onVote, localeStrings }) =>
                         className="w-4 h-4 cursor-pointer"
                       />
                       <span className="truncate">{member.name}</span>
+                      {existing && (
+                        <span className="text-slate-500">
+                          {existing === 'yes' ? '✓' : existing === 'no' ? '✕' : '⚪'}
+                        </span>
+                      )}
                     </label>
-                  ))}
+                  )
+                })}
               </div>
 
               {selectedMembers.size > 0 && (
@@ -125,30 +156,38 @@ const VotingPage = ({ members, agendas, onAddAgenda, onVote, localeStrings }) =>
               )}
             </div>
 
-            <div className="text-xs text-slate-600 mt-2">
-              {members
-                .filter((m) => m.present)
-                .filter((m) => {
-                  const vote = m.votes?.[agenda.id]
-                  return vote
-                }).length > 0 && (
-                <div className="mt-2 p-2 bg-slate-50 rounded text-xs">
-                  <div className="font-semibold mb-1">النتائج الحالية:</div>
-                  <div>
-                    نعم: {members.filter((m) => m.votes?.[agenda.id] === 'yes').length}
-                  </div>
-                  <div>
-                    لا: {members.filter((m) => m.votes?.[agenda.id] === 'no').length}
-                  </div>
-                  <div>
-                    امتناع: {members.filter((m) => m.votes?.[agenda.id] === 'abstain').length}
-                  </div>
+            <div className="mt-2 p-2 bg-slate-50 rounded text-xs">
+              <div className="font-semibold mb-1">{localeStrings.result}:</div>
+              <div>
+                {localeStrings.yes}: {agenda.voters.yes.length}
+              </div>
+              <div>
+                {localeStrings.no}: {agenda.voters.no.length}
+              </div>
+              <div>
+                {localeStrings.abstain}: {agenda.voters.abstain.length}
+              </div>
+              <div className="mt-1 text-slate-600">
+                {localeStrings.votesCast}: {agenda.cast} — {localeStrings.absoluteMajority}: {agenda.absoluteMajority}
+              </div>
+              {agenda.changed.length > 0 && (
+                <div className="mt-2 text-amber-700">
+                  {localeStrings.voteChanges}:{' '}
+                  {agenda.changed
+                    .map((item) => {
+                      const label = (value) =>
+                        value === 'yes' ? localeStrings.yes : value === 'no' ? localeStrings.no : localeStrings.abstain
+                      return `${item.name} (${label(item.from)} → ${label(item.to)}${item.at ? ' ' + formatDateTime(item.at) : ''})`
+                    })
+                    .join('، ')}
                 </div>
               )}
             </div>
           </div>
         ))
       )}
+
+      {agendas.length > 0 && <p className="hint">{localeStrings.votingRule}</p>}
     </div>
   )
 }
