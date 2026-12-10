@@ -78,7 +78,7 @@ const PrintMinutes = ({ members, agendas, sessionName, sessionDate, timerStartTi
         </tbody>
       </table>
 
-      <h3>{localeStrings.externalSection} ({localeStrings.withoutVote})</h3>
+      <h3>{localeStrings.externalSection}</h3>
       {externalGuests.length === 0 ? (
         <p>لا يوجد.</p>
       ) : (
@@ -151,12 +151,6 @@ const PrintMinutes = ({ members, agendas, sessionName, sessionDate, timerStartTi
         </div>
       ))}
 
-      <div className="signatures">
-        <div>{localeStrings.president}</div>
-        <div>{localeStrings.secretary}</div>
-      </div>
-
-      <div className="draft-note">{localeStrings.minutesDraft}</div>
     </div>
   )
 }
