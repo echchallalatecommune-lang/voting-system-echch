@@ -1,6 +1,21 @@
 import React from 'react'
 import { computeAgendaResults, formatDate, formatDateTime, formatDuration, quorumInfo } from '../lib/session'
 
+// One time per line inside the cell: a member who came back gets one line per movement.
+const TimeCell = ({ times, empty = '—' }) => {
+  const list = (times ?? []).filter(Boolean)
+  if (list.length === 0) return <>{empty}</>
+  return (
+    <>
+      {list.map((time, index) => (
+        <div key={index} style={{ lineHeight: 1.6, whiteSpace: 'nowrap' }}>
+          {formatDateTime(time)}
+        </div>
+      ))}
+    </>
+  )
+}
+
 // Printable draft of the session minutes. Hidden on screen, visible when printing.
 const PrintMinutes = ({ members, agendas, sessionName, sessionDate, timerStartTime, timerStopTime, timerSeconds, quorum, guests = [], localeStrings }) => {
   const externalGuests = guests.filter((guest) => (guest.kind ?? 'external') !== 'employee')
@@ -52,8 +67,12 @@ const PrintMinutes = ({ members, agendas, sessionName, sessionDate, timerStartTi
               <td>{index + 1}</td>
               <td>{member.name}</td>
               <td>{member.present ? localeStrings.present : (member.checkInTimes ?? []).length > 0 ? localeStrings.leftRoom : localeStrings.absent}</td>
-              <td>{(member.checkInTimes ?? []).map((time) => formatDateTime(time)).join(' / ') || '—'}</td>
-              <td>{(member.exitTimes ?? []).map((time) => formatDateTime(time)).join(' / ') || '—'}</td>
+              <td>
+                <TimeCell times={member.checkInTimes} />
+              </td>
+              <td>
+                <TimeCell times={member.exitTimes} empty={(member.checkInTimes ?? []).length > 0 ? '-----' : '—'} />
+              </td>
             </tr>
           ))}
         </tbody>
@@ -83,8 +102,12 @@ const PrintMinutes = ({ members, agendas, sessionName, sessionDate, timerStartTi
                 <td>{guest.institution || '—'}</td>
                 <td>{guest.role || '—'}</td>
                 <td>{guest.present ? localeStrings.present : localeStrings.absent}</td>
-                <td>{(guest.checkInTimes ?? []).map((time) => formatDateTime(time)).join(' / ') || '—'}</td>
-                <td>{(guest.exitTimes ?? []).map((time) => formatDateTime(time)).join(' / ') || '—'}</td>
+                <td>
+                  <TimeCell times={guest.checkInTimes} />
+                </td>
+                <td>
+                  <TimeCell times={guest.exitTimes} empty={(guest.checkInTimes ?? []).length > 0 ? '-----' : '—'} />
+                </td>
               </tr>
             ))}
           </tbody>
