@@ -30,11 +30,24 @@ const SummaryPage = ({ members, agendas, events, timerStartTime, timerStopTime, 
   const agendaResults = computeAgendaResults(members, agendas)
   const quorumState = quorum ? quorumInfo(quorum.count, quorum.total) : null
 
-  const visibleEvents = [...events]
-    .filter((event) => event.type !== 'voted')
-    .sort((a, b) => a.timestamp - b.timestamp)
+  // Guests' floor-taking is logged in the same timeline as the members' events,
+  // so the session reads as one chronological record. It stays out of votes,
+  // quorum and the printed minutes.
+  const guestWordEvents = guests.flatMap((guest) =>
+    (guest.wordTakes ?? []).map((at) => ({
+      id: `guest-${guest.id}-${at}`,
+      type: 'guestTookWord',
+      timestamp: at,
+      guest,
+    })),
+  )
+
+  const visibleEvents = [...events.filter((event) => event.type !== 'voted'), ...guestWordEvents].sort(
+    (a, b) => a.timestamp - b.timestamp,
+  )
 
   const getEventText = (event) => {
+    if (event.type === 'guestTookWord') return `${event.guest.name} ${localeStrings.tookWord}`
     if (event.type === 'joined') return `${event.memberName} ${localeStrings.joinedMeeting}`
     if (event.type === 'left') return `${event.memberName} ${localeStrings.leftMeeting}`
     if (event.type === 'voted') return `${event.memberName} ${localeStrings.votedEvent}`
@@ -145,6 +158,12 @@ const SummaryPage = ({ members, agendas, events, timerStartTime, timerStopTime, 
                           {' '}
                           ({guest.present ? localeStrings.present : localeStrings.absent})
                         </span>
+                        {(guest.wordTakes ?? []).length > 0 && (
+                          <span className="text-amber-700">
+                            {' — '}
+                            {localeStrings.guestWordCount}: {guest.wordTakes.length}
+                          </span>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -152,7 +171,6 @@ const SummaryPage = ({ members, agendas, events, timerStartTime, timerStopTime, 
               ))}
           </div>
         )}
-        {employeeGuests.length > 0 && <p className="hint mt-2">{localeStrings.employeesNotInMinutes}</p>}
       </div>
 
       <div className={`p-4 rounded-xl shadow-sm ${quorumState ? (quorumState.met ? 'quorum-ok' : 'quorum-check') : 'bg-white border border-slate-200'}`}>
@@ -218,9 +236,22 @@ const SummaryPage = ({ members, agendas, events, timerStartTime, timerStopTime, 
           <p>{localeStrings.noEvents}</p>
         ) : (
           <div className="space-y-2 text-sm">
-            {visibleEvents.map((event) => (
-              <div key={event.id} className="rounded-md bg-slate-50 p-3 border border-slate-200">
-                <div className="font-medium">{getEventText(event)}</div>
+            {visibleEvents.map((event, index) => (
+              <div key={`${event.type}-${event.id}-${index}`} className="rounded-md bg-slate-50 p-3 border border-slate-200">
+                <div className="font-medium">
+                  {getEventText(event)}
+                  {event.type === 'guestTookWord' && (
+                    <span className="badge badge-none ml-2">
+                      {event.guest.kind === 'employee' ? localeStrings.kindEmployee : localeStrings.kindExternal}
+                    </span>
+                  )}
+                </div>
+                {event.type === 'guestTookWord' &&
+                  [event.guest.institution, event.guest.role].filter(Boolean).length > 0 && (
+                    <div className="text-xs text-slate-600">
+                      {[event.guest.institution, event.guest.role].filter(Boolean).join(' — ')}
+                    </div>
+                  )}
                 <div className="text-slate-500 text-xs">{formatDateTime(event.timestamp)}</div>
               </div>
             ))}

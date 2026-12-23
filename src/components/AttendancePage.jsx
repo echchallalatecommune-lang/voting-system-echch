@@ -14,6 +14,7 @@ const AttendancePage = ({
   onRemoveGuest,
   onGuestPresent,
   onGuestLeft,
+  onGuestTakeWord,
   localeStrings,
 }) => {
   const [searchTerm, setSearchTerm] = useState('')
@@ -75,7 +76,7 @@ const AttendancePage = ({
           <h3 className="font-semibold">{localeStrings.guestsTitle}</h3>
           <span className="badge badge-none">{localeStrings.withoutVote}</span>
         </div>
-        <p className="hint mb-3">{localeStrings.guestsHint}</p>
+        <div className="mb-3" />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <select
@@ -132,9 +133,30 @@ const AttendancePage = ({
                     <span className="text-slate-500"> · {formatDateTime(guest.checkInTimes[0])}</span>
                   )}
                 </div>
-                <div className="grid grid-cols-3 gap-2 mt-2">
+                {(guest.wordTakes ?? []).length > 0 && (
+                  <div className="text-xs mt-1 text-amber-700">
+                    <div className="font-semibold">
+                      {localeStrings.guestWordCount}: {guest.wordTakes.length}
+                    </div>
+                    <div className="space-y-0.5">
+                      {guest.wordTakes.map((time, idx) => (
+                        <div key={`word-${idx}`} className="text-slate-600">
+                          {localeStrings.tookWord}: {formatDateTime(time)}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-2 mt-2">
                   <button onClick={() => onGuestPresent(guest.id)} className="py-2 btn btn-success shadow-sm">
                     {localeStrings.present}
+                  </button>
+                  <button
+                    onClick={() => onGuestTakeWord(guest.id)}
+                    disabled={!guest.present}
+                    className="py-2 btn btn-warning shadow-sm"
+                  >
+                    {localeStrings.tookWord}
                   </button>
                   <button onClick={() => onGuestLeft(guest.id)} className="py-2 btn btn-secondary shadow-sm">
                     {localeStrings.leftRoom}

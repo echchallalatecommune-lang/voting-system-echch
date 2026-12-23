@@ -238,13 +238,12 @@ const locales = {
     quorumBelowHalf: 'أقل من النصف',
     manualCheck: 'تحقق يدويا',
     quorumSessionsNote:
-      'هاد الحساب كيخص الجلسة الأولى. المادة 42: الدعوة الثانية بنفس الشرط، وإلا كتتأجل؛ والموعد الموالي بعد التأجيل كيتعقد كيفما كان عدد الحاضرين. المادة 37: الدورة الاستثنائية بطلب من العامل، إلا ما اكتمل النصاب كتتأجل لليوم الموالي من أيام العمل وكيتعقد كيفما كان عدد الحاضرين. التطبيق ما كيقررش واش الجلسة قانونية — هاد الأرقام للاستئناس، والقرار ديالك.',
+      'هذا الحساب يخص الجلسة الأولى. المادة 42: الدعوة الثانية بالشرط نفسه، وإلا تأجلت الجلسة؛ والموعد الموالي بعد التأجيل ينعقد كيفما كان عدد الحاضرين. المادة 37: الدورة الاستثنائية بطلب من العامل، وإذا لم يكتمل النصاب تؤجل إلى اليوم الموالي من أيام العمل وتنعقد كيفما كان عدد الحاضرين. التطبيق لا يبت في قانونية الجلسة؛ وهذه الأرقام للاستئناس، والقرار لك.',
     specialMajorityLabel: 'قضية من القضايا الخمسة (المادة 43)',
     specialMajorityNote:
-      'القضايا الخمسة: برنامج العمل، إحداث شركات التنمية المحلية، طرق تدبير المرافق العمومية، الشراكة مع القطاع الخاص، العقود المتعلقة بممارسة الاختصاصات المشتركة. أول تصويت: خاص الأغلبية المطلقة للأعضاء المزاولين مهامهم. إلا ما تحققتش، الجلسة الثانية كتقرر بالأغلبية المطلقة للأصوات المعبر عنها. التطبيق ما كيحسبش النتيجة فهاد الحالة — حددها يدويا.',
+      'القضايا الخمس: برنامج العمل، إحداث شركات التنمية المحلية، طرق تدبير المرافق العمومية، الشراكة مع القطاع الخاص، العقود المتعلقة بممارسة الاختصاصات المشتركة. التصويت الأول: الأغلبية المطلقة للأعضاء المزاولين مهامهم. وإذا لم تتحقق، تقرر الجلسة الثانية بالأغلبية المطلقة للأصوات المعبر عنها. لا يحسب التطبيق النتيجة في هذه الحالة؛ حددها يدويا.',
     resultManual: 'تحقق يدويا',
     guestsTitle: 'الحاضرون بدون حق التصويت',
-    guestsHint: 'المصالح الخارجية كيتسجلو فالحضور وكيبانو فالمحضر بصفة استشارية. الموظفون كيتسجلو فالحضور فقط وما كيبانوش فالمحضر. بجوج ما كيصوتوش وما كيدخلوش فالنصاب ولا فحساب الأغلبية.',
     guestName: 'الاسم',
     guestInstitution: 'الجهة / المؤسسة',
     guestRole: 'الصفة',
@@ -252,14 +251,14 @@ const locales = {
     removeGuest: 'حذف',
     noGuests: 'لا يوجد حاضرون بدون حق التصويت',
     guestsPresentCount: 'حاضرون بدون حق التصويت',
-    guestMissingName: 'كتب الاسم أولا',
+    guestMissingName: 'اكتب الاسم أولا',
     withoutVote: 'بدون حق التصويت',
     guestKind: 'الفئة',
     kindExternal: 'مصلحة خارجية',
     kindEmployee: 'موظف',
     externalSection: 'حاضرون بصفة استشارية',
     employeeSection: 'الموظفون الحاضرون',
-    employeesNotInMinutes: 'الموظفون كيتسجلو فالحضور فقط، وما كيبانوش فالمحضر.',
+    guestWordCount: 'عدد المداخلات',
   },
 }
 
@@ -370,6 +369,7 @@ function App() {
         present: false,
         checkInTimes: [],
         exitTimes: [],
+        wordTakes: [],
       },
     ])
     return true
@@ -397,6 +397,19 @@ function App() {
         const exitTimes = guest.exitTimes ?? []
         const timestamp = Math.max(Date.now(), (exitTimes.at(-1) ?? 0) + 1)
         return { ...guest, present: false, exitTimes: [...exitTimes, timestamp] }
+      }),
+    )
+  }
+
+  // Guests take the floor only while present; the entry is a timestamp in the
+  // guest's own log, so it never touches votes, quorum or the members' events.
+  const recordGuestWord = (guestId) => {
+    setGuests((prev) =>
+      prev.map((guest) => {
+        if (guest.id !== guestId || !guest.present) return guest
+        const wordTakes = guest.wordTakes ?? []
+        const timestamp = Math.max(Date.now(), (wordTakes.at(-1) ?? 0) + 1)
+        return { ...guest, wordTakes: [...wordTakes, timestamp] }
       }),
     )
   }
@@ -581,6 +594,7 @@ function App() {
               onRemoveGuest={removeGuest}
               onGuestPresent={markGuestPresent}
               onGuestLeft={markGuestLeft}
+              onGuestTakeWord={recordGuestWord}
               onMarkPresent={markPresent}
               onMarkAbsent={markAbsent}
               onMarkLeft={markLeft}
